@@ -1,5 +1,6 @@
 // Copyright (C) 2022 The Qt Company Ltd.
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial
+// Qt-Security score:significant reason:default
 
 #ifndef QTEXTTOSPEECHPLUGIN_DARWIN_H
 #define QTEXTTOSPEECHPLUGIN_DARWIN_H

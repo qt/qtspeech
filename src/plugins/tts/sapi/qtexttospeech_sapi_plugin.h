@@ -1,5 +1,6 @@
 // Copyright (C) 2022 The Qt Company Ltd.
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial
+// Qt-Security score:significant reason:default
 
 #ifndef QTEXTTOSPEECHPLUGIN_SAPI_H
 #define QTEXTTOSPEECHPLUGIN_SAPI_H

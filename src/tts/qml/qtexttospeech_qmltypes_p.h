@@ -1,5 +1,6 @@
 // Copyright (C) 2022 The Qt Company
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial
+// Qt-Security score:significant reason:default
 
 #ifndef QTTEXTTOSPEECHTYPES_H
 #define QTTEXTTOSPEECHTYPES_H

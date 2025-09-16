@@ -1,5 +1,6 @@
 // Copyright (C) 2015 The Qt Company Ltd.
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial
+// Qt-Security score:significant reason:default
 
 #ifndef QTEXTTOSPEECHPLUGIN_H
 #define QTEXTTOSPEECHPLUGIN_H
