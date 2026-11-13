@@ -19,10 +19,6 @@ QT_BEGIN_NAMESPACE
 
 using namespace Qt::StringLiterals;
 
-#ifndef SPERR_NO_MORE_ITEMS
-# define SPERR_NO_MORE_ITEMS MAKE_SAPI_ERROR(0x039)
-#endif
-
 #ifdef Q_CC_MINGW // from sphelper.h
 
 static const GUID CLSD_SpVoice = {0x96749377, 0x3391, 0x11d2,{0x9e, 0xe3, 0x0, 0xc0, 0x4f, 0x79, 0x73, 0x96}};
@@ -335,33 +331,17 @@ QMap<QString, QString> QTextToSpeechEngineSapi::voiceAttributes(ISpObjectToken *
         return result;
     }
 
-    // enumerate values
-    for (ULONG v = 0; ; v++) {
-        LPWSTR val = nullptr;
-        hr = pAttrKey->EnumValues(v, &val);
-        if (SPERR_NO_MORE_ITEMS == hr) {
-            // done
-            break;
-        } else if (FAILED(hr)) {
-            qWarning() << "ISpDataKey::EnumValues failed";
-            continue;
-        }
-
-        // how do we know whether it's a string or a DWORD?
+    static constexpr const wchar_t *usedAttributes[] = {L"Name", L"Language", L"Gender", L"Age"};
+    for (const wchar_t *name : usedAttributes) {
         LPWSTR data = nullptr;
-        hr = pAttrKey->GetStringValue(val, &data);
-        if (FAILED(hr)) {
-            qWarning() << "ISpDataKey::GetStringValue failed";
+        hr = pAttrKey->GetStringValue(name, &data);
+        if (FAILED(hr))
             continue;
-        }
 
-        if (0 != wcscmp(val, L""))
-            result[QString::fromWCharArray(val)] = QString::fromWCharArray(data);
-
-        // FIXME: Do we need to free the memory here?
-        CoTaskMemFree(val);
+        result[QString::fromWCharArray(name)] = QString::fromWCharArray(data);
         CoTaskMemFree(data);
     }
+    pAttrKey->Release();
 
     return result;
 }
