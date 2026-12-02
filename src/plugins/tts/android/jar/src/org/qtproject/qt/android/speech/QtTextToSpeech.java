@@ -26,17 +26,67 @@ class QtTextToSpeech
     private static final String UTTERANCE_ID = "UtteranceId";
     private static final String SYNTHESIZE_ID = "SynthesizeId";
 
-    // Native callback functions
-    native void notifyError(long id, long reason);
-    native void notifyReady(long id);
-    native void notifySpeaking(long id);
-    native void notifyRangeStart(long id, int start, int end, int frame);
-    native void notifyBeginSynthesis(long id, int sampleRateInHz, int audioFormat, int channelCount);
-    native void notifyAudioAvailable(long id, byte[] bytes);
-    native void notifyEndSynthesis(long id);
+    // Native callback functions. The id is the address of the native engine
+    // object. Only call them through the synchronized report functions below,
+    // which make sure that the native object is still alive.
+    private native void notifyError(long id, long reason);
+    private native void notifyReady(long id);
+    private native void notifySpeaking(long id);
+    private native void notifyRangeStart(long id, int start, int end, int frame);
+    private native void notifyBeginSynthesis(long id, int sampleRateInHz, int audioFormat,
+                                             int channelCount);
+    private native void notifyAudioAvailable(long id, byte[] bytes);
+    private native void notifyEndSynthesis(long id);
+
+    // Callbacks from the TextToSpeech engine arrive on arbitrary threads. The
+    // native engine object calls shutdown() before it gets destroyed, which
+    // resets mId while holding the lock. Once shutdown() returns, no native
+    // callback is in progress, and no new one can start.
+    private synchronized void reportError(long reason)
+    {
+        if (mId != 0)
+            notifyError(mId, reason);
+    }
+
+    private synchronized void reportReady()
+    {
+        if (mId != 0)
+            notifyReady(mId);
+    }
+
+    private synchronized void reportSpeaking()
+    {
+        if (mId != 0)
+            notifySpeaking(mId);
+    }
+
+    private synchronized void reportRangeStart(int start, int end, int frame)
+    {
+        if (mId != 0)
+            notifyRangeStart(mId, start, end, frame);
+    }
+
+    private synchronized void reportBeginSynthesis(int sampleRateInHz, int audioFormat,
+                                                   int channelCount)
+    {
+        if (mId != 0)
+            notifyBeginSynthesis(mId, sampleRateInHz, audioFormat, channelCount);
+    }
+
+    private synchronized void reportAudioAvailable(byte[] bytes)
+    {
+        if (mId != 0)
+            notifyAudioAvailable(mId, bytes);
+    }
+
+    private synchronized void reportEndSynthesis()
+    {
+        if (mId != 0)
+            notifyEndSynthesis(mId);
+    }
 
     private TextToSpeech mTts;
-    private final long mId;
+    private long mId; // guarded by this
     private boolean mInitialized = false;
     private float mPitch = 1.0f;
     private float mRate = 1.0f;
@@ -49,11 +99,11 @@ class QtTextToSpeech
         public void onInit(int status) {
             if (status == TextToSpeech.SUCCESS) {
                 mInitialized = true;
-                notifyReady(mId);
+                reportReady();
                 Log.d(TAG, "TTS initialized");
             } else {
                 mInitialized = false;
-                notifyError(mId, 1); // QTextToSpeech::ErrorReason::Initialization
+                reportError(1); // QTextToSpeech::ErrorReason::Initialization
                 Log.w(TAG, "TTS initialization failed");
             }
         }
@@ -66,9 +116,9 @@ class QtTextToSpeech
         public void onDone(String utteranceId) {
             Log.d(utteranceTAG, "onDone");
             if (utteranceId.equals(UTTERANCE_ID)) {
-                notifyReady(mId);
+                reportReady();
             } else if (utteranceId.equals(SYNTHESIZE_ID)) {
-                notifyEndSynthesis(mId);
+                reportEndSynthesis();
             }
         }
 
@@ -85,7 +135,7 @@ class QtTextToSpeech
             if (utteranceId.equals(UTTERANCE_ID)) {
                 switch (errorCode) {
                 default:
-                    notifyError(mId, 4);  // QTextToSpeech::ErrorReason::Playback
+                    reportError(4); // QTextToSpeech::ErrorReason::Playback
                 }
             }
         }
@@ -94,7 +144,7 @@ class QtTextToSpeech
         public void onStart(String utteranceId) {
             Log.d(utteranceTAG, "onStart");
             if (utteranceId.equals(UTTERANCE_ID)) {
-                notifySpeaking(mId);
+                reportSpeaking();
             }
         }
 
@@ -102,7 +152,7 @@ class QtTextToSpeech
         public void onRangeStart(String utteranceId, int start, int end, int frame) {
             Log.w("UtteranceProgressListener", "onRangeStart");
             if (utteranceId.equals("UtteranceId")) {
-                notifyRangeStart(mId, start, end, frame);
+                reportRangeStart(start, end, frame);
             }
         }
 
@@ -124,7 +174,7 @@ class QtTextToSpeech
                     audioFormat = 0; // QAudioFormat::Unknown;
                 }
 
-                notifyBeginSynthesis(mId, sampleRateInHz, audioFormat, channelCount);
+                reportBeginSynthesis(sampleRateInHz, audioFormat, channelCount);
             }
         }
 
@@ -132,13 +182,15 @@ class QtTextToSpeech
         public void onAudioAvailable(String utteranceId, byte[] bytes) {
             Log.d(utteranceTAG, "onAudioAvailable");
             if (utteranceId.equals(SYNTHESIZE_ID)) {
-                notifyAudioAvailable(mId, bytes);
+                reportAudioAvailable(bytes);
             }
         }
     };
 
     QtTextToSpeech(final Context context, final long id, String engine) {
-        mId = id;
+        synchronized (this) {
+            mId = id;
+        }
         if (engine.isEmpty()) {
             mTts = new TextToSpeech(context, mTtsChangeListener);
         } else {
@@ -175,7 +227,7 @@ class QtTextToSpeech
 
         Log.d(TAG, "TTS say() result: " + Integer.toString(result));
         if (result == TextToSpeech.ERROR)
-            notifyError(mId, 3); // QTextToSpeech::ErrorReason::Input
+            reportError(3); // QTextToSpeech::ErrorReason::Input
     }
 
     int synthesize(String text)
@@ -190,7 +242,7 @@ class QtTextToSpeech
 
         Log.d(TAG, "TTS synthesize() result: " + Integer.toString(result));
         if (result == TextToSpeech.ERROR)
-            notifyError(mId, 3); // QTextToSpeech::ErrorReason::Input
+            reportError(3); // QTextToSpeech::ErrorReason::Input
         return -1;
     }
 
@@ -214,7 +266,7 @@ class QtTextToSpeech
         if (success == TextToSpeech.SUCCESS)
             mPitch = pitch;
         else
-            notifyError(mId, 2); // QTextToSpeech::ErrorReason::Configuration
+            reportError(2); // QTextToSpeech::ErrorReason::Configuration
 
         return success;
     }
@@ -233,13 +285,16 @@ class QtTextToSpeech
         if (success == TextToSpeech.SUCCESS)
             mRate = rate;
         else
-            notifyError(mId, 2); // QTextToSpeech::ErrorReason::Configuration
+            reportError(2); // QTextToSpeech::ErrorReason::Configuration
 
         return success;
     }
 
     void shutdown()
     {
+        synchronized (this) {
+            mId = 0;
+        }
         mTts.shutdown();
     }
 

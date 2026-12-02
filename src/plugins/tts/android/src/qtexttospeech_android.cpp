@@ -11,21 +11,28 @@ QT_BEGIN_NAMESPACE
 
 static jclass g_qtSpeechClass = 0;
 
-typedef QMap<jlong, QTextToSpeechEngineAndroid *> TextToSpeechMap;
-Q_GLOBAL_STATIC(TextToSpeechMap, textToSpeechMap)
-
 Q_DECLARE_JNI_CLASS(Locale, "java/util/Locale")
+
+// The id is the address of the engine object. The QtTextToSpeech Java class
+// only calls the native callbacks while the engine object is alive; the engine
+// destructor calls QtTextToSpeech.shutdown(), which waits for callbacks in
+// progress, and prevents new ones. The Java side holds a lock during the call,
+// also when it reports an error from the engine's own thread, so the callbacks
+// must only post events, and never call into the engine directly.
+static QTextToSpeechEngineAndroid *engineFromId(jlong id)
+{
+    Q_ASSERT(id);
+    return reinterpret_cast<QTextToSpeechEngineAndroid *>(id);
+}
 
 static void notifyError(JNIEnv *env, jobject thiz, jlong id, jlong reason)
 {
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    QTextToSpeechEngineAndroid *const tts = (*textToSpeechMap)[id];
-    if (!tts)
-        return;
+    QTextToSpeechEngineAndroid *const tts = engineFromId(id);
 
-    QMetaObject::invokeMethod(tts, "processNotifyError", Qt::AutoConnection,
+    QMetaObject::invokeMethod(tts, "processNotifyError", Qt::QueuedConnection,
                               Q_ARG(int, reason));
 }
 Q_DECLARE_JNI_NATIVE_METHOD(notifyError)
@@ -35,11 +42,9 @@ static void notifyReady(JNIEnv *env, jobject thiz, jlong id)
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    QTextToSpeechEngineAndroid *const tts = (*textToSpeechMap)[id];
-    if (!tts)
-        return;
+    QTextToSpeechEngineAndroid *const tts = engineFromId(id);
 
-    QMetaObject::invokeMethod(tts, "processNotifyReady", Qt::AutoConnection);
+    QMetaObject::invokeMethod(tts, "processNotifyReady", Qt::QueuedConnection);
 }
 Q_DECLARE_JNI_NATIVE_METHOD(notifyReady)
 
@@ -48,11 +53,9 @@ static void notifySpeaking(JNIEnv *env, jobject thiz, jlong id)
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    QTextToSpeechEngineAndroid *const tts = (*textToSpeechMap)[id];
-    if (!tts)
-        return;
+    QTextToSpeechEngineAndroid *const tts = engineFromId(id);
 
-    QMetaObject::invokeMethod(tts, "processNotifySpeaking", Qt::AutoConnection);
+    QMetaObject::invokeMethod(tts, "processNotifySpeaking", Qt::QueuedConnection);
 }
 Q_DECLARE_JNI_NATIVE_METHOD(notifySpeaking)
 
@@ -61,11 +64,9 @@ static void notifyRangeStart(JNIEnv *env, jobject thiz, jlong id, jint start, ji
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    QTextToSpeechEngineAndroid *const tts = (*textToSpeechMap)[id];
-    if (!tts)
-        return;
+    QTextToSpeechEngineAndroid *const tts = engineFromId(id);
 
-    QMetaObject::invokeMethod(tts, "processNotifyRangeStart", Qt::AutoConnection,
+    QMetaObject::invokeMethod(tts, "processNotifyRangeStart", Qt::QueuedConnection,
         Q_ARG(int, start), Q_ARG(int, end), Q_ARG(int, frame));
 }
 Q_DECLARE_JNI_NATIVE_METHOD(notifyRangeStart)
@@ -75,16 +76,14 @@ static void notifyBeginSynthesis(JNIEnv *env, jobject thiz, jlong id, int sample
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    QTextToSpeechEngineAndroid *const tts = (*textToSpeechMap)[id];
-    if (!tts)
-        return;
+    QTextToSpeechEngineAndroid *const tts = engineFromId(id);
 
     QAudioFormat format;
     format.setSampleRate(sampleRateInHz);
     format.setSampleFormat(QAudioFormat::SampleFormat(audioFormat));
     format.setChannelCount(channelCount);
 
-    QMetaObject::invokeMethod(tts, "processNotifyBeginSynthesis", Qt::AutoConnection,
+    QMetaObject::invokeMethod(tts, "processNotifyBeginSynthesis", Qt::QueuedConnection,
         Q_ARG(QAudioFormat, format));
 }
 Q_DECLARE_JNI_NATIVE_METHOD(notifyBeginSynthesis)
@@ -93,15 +92,13 @@ static void notifyAudioAvailable(JNIEnv *env, jobject thiz, jlong id, jbyteArray
 {
     Q_UNUSED(thiz);
 
-    QTextToSpeechEngineAndroid *const tts = (*textToSpeechMap)[id];
-    if (!tts)
-        return;
+    QTextToSpeechEngineAndroid *const tts = engineFromId(id);
 
     const auto sz = env->GetArrayLength(bytes);
     QByteArray byteArray(sz, Qt::Initialization::Uninitialized);
     env->GetByteArrayRegion(bytes, 0, sz, reinterpret_cast<jbyte *>(byteArray.data()));
 
-    QMetaObject::invokeMethod(tts, "processNotifyAudioAvailable", Qt::AutoConnection,
+    QMetaObject::invokeMethod(tts, "processNotifyAudioAvailable", Qt::QueuedConnection,
         Q_ARG(QByteArray, byteArray));
 }
 Q_DECLARE_JNI_NATIVE_METHOD(notifyAudioAvailable)
@@ -111,12 +108,8 @@ static void notifyEndSynthesis(JNIEnv *env, jobject thiz, jlong id)
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    QTextToSpeechEngineAndroid *const tts = (*textToSpeechMap)[id];
-    if (!tts)
-        return;
+    QTextToSpeechEngineAndroid *const tts = engineFromId(id);
 
-    // Queued so that pending processNotifyAudioAvailable
-    // invocations get processed first.
     QMetaObject::invokeMethod(tts, "processNotifyReady", Qt::QueuedConnection);
 }
 Q_DECLARE_JNI_NATIVE_METHOD(notifyEndSynthesis)
@@ -171,12 +164,10 @@ QTextToSpeechEngineAndroid::QTextToSpeechEngineAndroid(const QVariantMap &parame
     const jlong id = reinterpret_cast<jlong>(this);
     m_speech = QJniObject::construct<QtJniTypes::QtTextToSpeech>(QNativeInterface::QAndroidApplication::context(),
                                                                  id, QJniObject::fromString(engine).object<jstring>());
-    (*textToSpeechMap)[id] = this;
 }
 
 QTextToSpeechEngineAndroid::~QTextToSpeechEngineAndroid()
 {
-    textToSpeechMap->remove(reinterpret_cast<jlong>(this));
     m_speech.callMethod<void>("shutdown");
 }
 
