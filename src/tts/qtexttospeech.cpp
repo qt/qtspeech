@@ -184,7 +184,7 @@ void QTextToSpeechPrivate::updateState(QTextToSpeech::State newState)
                 }();
                 if (nextFunction) {
                     const auto oldState = m_state;
-                    emit q->aboutToSynthesize(m_currentUtterance);
+                    emit q->aboutToSynthesize(m_currentUtterance + 1);
                     // connected slot could have called pause or stop, in which
                     // case the state changed or the pendingTexts got reset.
                     if (m_state == oldState && !m_pendingUtterances.isEmpty()) {
@@ -782,6 +782,7 @@ void QTextToSpeech::say(const QString &text)
     Q_D(QTextToSpeech);
     d->m_pendingUtterances = {};
     d->m_utteranceCounter = 1;
+    d->m_currentUtterance = 0;
     if (d->m_engine) {
         emit aboutToSynthesize(0);
         d->m_engine->say(text);
@@ -806,6 +807,9 @@ void QTextToSpeech::say(const QString &text)
 
     Calling stop() clears the queue.
 
+    The index starts at 0 again for the first text that gets added after
+    stop(), or after the engine has finished speaking all the text in the queue.
+
     \sa say(), stop(), aboutToSynthesize()
 */
 
@@ -826,6 +830,9 @@ void QTextToSpeech::say(const QString &text)
     Calling stop() clears the queue. To pause the engine at the end of a text,
     use the \l {QTextToSpeech::BoundaryHint::}{Utterance} boundary hint.
 
+    The index starts at 0 again for the first text that gets added after
+    stop(), or after the engine has finished speaking all the text in the queue.
+
     \sa say(), stop(), aboutToSynthesize(), synthesize()
 */
 qsizetype QTextToSpeech::enqueue(const QString &utterance)
@@ -843,6 +850,9 @@ qsizetype QTextToSpeech::enqueue(const QString &utterance)
             d->m_pendingUtterances.enqueue(utterance);
             break;
         }
+        // nothing is queued up, so start over
+        d->m_utteranceCounter = 0;
+        d->m_currentUtterance = 0;
         emit aboutToSynthesize(0);
         d->m_engine->say(utterance);
         d->m_speechRequested = d->m_engine->state() == QTextToSpeech::Ready;
@@ -977,6 +987,7 @@ void QTextToSpeech::stop(BoundaryHint boundaryHint)
     Q_D(QTextToSpeech);
     d->m_pendingUtterances = {};
     d->m_utteranceCounter = 0;
+    d->m_currentUtterance = 0;
     d->m_speechRequested = false;
     d->m_synthesisRequested = false;
     if (d->m_engine) {

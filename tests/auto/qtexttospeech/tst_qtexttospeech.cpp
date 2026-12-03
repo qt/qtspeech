@@ -54,6 +54,7 @@ private slots:
 
     void sayMultiple_data();
     void sayMultiple();
+    void utteranceIds();
     void enqueueBeforeSpeaking();
     void enqueueBeforeSpeakingNext();
     void enqueueAfterInterrupting();
@@ -735,6 +736,69 @@ void tst_QTextToSpeech::sayMultiple()
 
     qDebug() << "Synthesized utterances" << aboutToSynthesizeSpy;
     logger.dismiss();
+}
+
+/*
+    The ids reported by aboutToSynthesize() and sayingWord() are the values
+    that enqueue() returned, and start at 0 for each new sequence.
+*/
+void tst_QTextToSpeech::utteranceIds()
+{
+    QFETCH_GLOBAL(QString, engine);
+    if (engine != "mock")
+        QSKIP("Only testing with mock engine");
+
+    QTextToSpeech tts(engine);
+    QCOMPARE(tts.state(), QTextToSpeech::Ready);
+
+    QList<qsizetype> synthesizedIds;
+    connect(&tts, &QTextToSpeech::aboutToSynthesize, this, [&synthesizedIds](qsizetype id) {
+        synthesizedIds << id;
+    });
+    QList<qsizetype> wordIds;
+    connect(&tts, &QTextToSpeech::sayingWord, this,
+            [&wordIds](const QString &, qsizetype id) {
+        wordIds << id;
+    });
+    const auto reset = [&] {
+        synthesizedIds.clear();
+        wordIds.clear();
+    };
+
+    QCOMPARE(tts.enqueue(u"one"_s), 0);
+    QCOMPARE(tts.enqueue(u"two"_s), 1);
+    QCOMPARE(tts.enqueue(u"three"_s), 2);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    QCOMPARE(synthesizedIds, QList<qsizetype>({0, 1, 2}));
+    QCOMPARE(wordIds, QList<qsizetype>({0, 1, 2}));
+
+    // the queue is empty, so we start over
+    reset();
+    QCOMPARE(tts.enqueue(u"four"_s), 0);
+    QCOMPARE(tts.enqueue(u"five"_s), 1);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    QCOMPARE(synthesizedIds, QList<qsizetype>({0, 1}));
+    QCOMPARE(wordIds, QList<qsizetype>({0, 1}));
+
+    // say() starts a new sequence
+    reset();
+    QCOMPARE(tts.enqueue(u"six"_s), 0);
+    QCOMPARE(tts.enqueue(u"seven"_s), 1);
+    tts.say(u"eight"_s);
+    QCOMPARE(tts.enqueue(u"nine"_s), 1);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    QCOMPARE(synthesizedIds, QList<qsizetype>({0, 0, 1}));
+    QCOMPARE(wordIds, QList<qsizetype>({0, 1}));
+
+    // and so does stop()
+    reset();
+    QCOMPARE(tts.enqueue(u"ten"_s), 0);
+    QCOMPARE(tts.enqueue(u"eleven"_s), 1);
+    tts.stop();
+    QCOMPARE(tts.enqueue(u"twelve"_s), 0);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    QCOMPARE(synthesizedIds, QList<qsizetype>({0, 0}));
+    QCOMPARE(wordIds, QList<qsizetype>({0}));
 }
 
 /*
