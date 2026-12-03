@@ -1389,6 +1389,10 @@ QList<QVoice> QTextToSpeech::allVoices(const QLocale *locale) const
     if (!d->m_engine)
         return {};
 
+    // Don't switch to a locale the engine doesn't support
+    if (locale && !d->m_engine->availableLocales().contains(*locale))
+        return {};
+
     const QVoice oldVoice = d->m_engine->voice();
 
     QList<QVoice> voices;

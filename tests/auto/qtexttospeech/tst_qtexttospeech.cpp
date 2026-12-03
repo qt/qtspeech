@@ -12,6 +12,7 @@
 #include <QElapsedTimer>
 #include <QOperatingSystemVersion>
 #include <QRegularExpression>
+#include <QSet>
 #include <qttexttospeech-config.h>
 
 #if QT_CONFIG(speechd)
@@ -42,6 +43,7 @@ private slots:
 
     void locale();
     void voice();
+    void findVoicesWithUnsupportedLocale();
 
     void rate();
     void pitch();
@@ -101,6 +103,24 @@ private:
                 }
             }
         }
+    }
+
+    // Returns a locale with a language the engine doesn't support at all, or
+    // the C locale if there is none; engines might fall back to a different
+    // territory for a supported language.
+    static QLocale findUnsupportedLocale(const QTextToSpeech &tts)
+    {
+        QSet<QLocale::Language> supportedLanguages;
+        for (const QLocale &locale : tts.availableLocales())
+            supportedLanguages << locale.language();
+        const auto isUnsupported = [&supportedLanguages](const QLocale &locale) {
+            return locale.language() != QLocale::C && locale.territory() != QLocale::AnyTerritory
+                    && !supportedLanguages.contains(locale.language());
+        };
+        const QList<QLocale> allLocales = QLocale::matchingLocales(
+                QLocale::AnyLanguage, QLocale::AnyScript, QLocale::AnyTerritory);
+        const auto it = std::find_if(allLocales.cbegin(), allLocales.cend(), isUnsupported);
+        return it == allLocales.cend() ? QLocale::c() : *it;
     }
 
     void onError(QTextToSpeech::ErrorReason error, const QString &errorString) {
@@ -471,6 +491,32 @@ void tst_QTextToSpeech::voice()
         QCOMPARE(voiceSpy.size(), ++expectedVoiceChanged);
         QCOMPARE(localeSpy.size(), expectedLocaleChanged);
     }
+}
+
+/*
+    Looking for voices of a locale that the engine doesn't support has no
+    side effects.
+*/
+void tst_QTextToSpeech::findVoicesWithUnsupportedLocale()
+{
+    QFETCH_GLOBAL(QString, engine);
+    QTextToSpeech tts(engine);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+
+    const QLocale unsupportedLocale = findUnsupportedLocale(tts);
+    if (unsupportedLocale == QLocale::c())
+        QSKIP("Engine supports all languages");
+
+    // a ready engine might report an error, e.g. flite without audio device
+    const QTextToSpeech::ErrorReason errorReason = tts.errorReason();
+
+    QSignalSpy stateSpy(&tts, &QTextToSpeech::stateChanged);
+    QSignalSpy errorSpy(&tts, &QTextToSpeech::errorOccurred);
+    QVERIFY(tts.findVoices(unsupportedLocale).isEmpty());
+    QVERIFY(stateSpy.isEmpty());
+    QVERIFY(errorSpy.isEmpty());
+    QCOMPARE(tts.state(), QTextToSpeech::Ready);
+    QCOMPARE(tts.errorReason(), errorReason);
 }
 
 void tst_QTextToSpeech::rate()
