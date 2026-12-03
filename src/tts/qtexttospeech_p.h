@@ -52,6 +52,10 @@ private:
     static QMutex m_mutex;
     QQueue<QString> m_pendingUtterances;
     QTextToSpeech::State m_state = QTextToSpeech::Error;
+    // true from asking the engine to speak until it reports a state change,
+    // which asynchronous engines only do later
+    bool m_speechRequested = false;
+    bool m_synthesisRequested = false;
     QMetaObject::Connection m_synthesizeConnection;
     QtPrivate::QSlotObjectBase *m_slotObject = nullptr;
 

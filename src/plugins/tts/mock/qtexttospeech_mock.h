@@ -45,6 +45,7 @@ protected:
     void timerEvent(QTimerEvent *e) override;
 
 private:
+    void start(const QString &text, QTextToSpeech::State state);
     // mock engine uses 100ms per word, +/- 50ms depending on rate
     int wordTime() const { return 100 - int(50.0 * m_rate); }
 

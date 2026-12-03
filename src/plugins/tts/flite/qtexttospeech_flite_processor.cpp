@@ -729,7 +729,12 @@ void QTextToSpeechProcessorFlite::say(const QString &text, int voiceId, double p
     switch (m_state) {
     case QTextToSpeech::Speaking:
     case QTextToSpeech::Paused:
-        stop(QTextToSpeech::BoundaryHint::Immediate);
+        // calling stop() would result in an intermediate Ready state
+        if (m_audioSink) {
+            m_audioSink->reset();
+            m_audioSink.reset();
+        }
+        m_synthesisProcess.reset();
         break;
 
     case QTextToSpeech::Synthesizing:

@@ -45,6 +45,7 @@ public:
     QString errorString() const override;
 
     void setState(QTextToSpeech::State state);
+    bool isCurrentUtterance(AVSpeechUtterance *utterance) const { return utterance == m_utterance; }
 
     bool ignoreNextUtterance = false;
 private:
@@ -53,7 +54,10 @@ private:
     void setError(QTextToSpeech::ErrorReason reason, const QString &string);
     AVSpeechUtterance *prepareUtterance(const QString &text);
 
+    void setCurrentUtterance(AVSpeechUtterance *utterance);
+
     AVSpeechSynthesizer *m_speechSynthesizer;
+    AVSpeechUtterance *m_utterance = nullptr;
     QVoice m_voice;
     QTextToSpeech::State m_state = QTextToSpeech::Error;
     QTextToSpeech::ErrorReason m_errorReason = QTextToSpeech::ErrorReason::Initialization;

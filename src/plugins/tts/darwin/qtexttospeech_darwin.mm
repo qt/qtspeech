@@ -30,8 +30,10 @@
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didCancelSpeechUtterance:(AVSpeechUtterance *)utterance
 {
     Q_UNUSED(synthesizer);
-    Q_UNUSED(utterance);
     if (_engine->ignoreNextUtterance)
+        return;
+    // say() stops the previous utterance, which gets reported asynchronously
+    if (!_engine->isCurrentUtterance(utterance))
         return;
 
     _engine->setState(QTextToSpeech::Ready);
@@ -40,8 +42,9 @@
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didContinueSpeechUtterance:(AVSpeechUtterance *)utterance
 {
     Q_UNUSED(synthesizer);
-    Q_UNUSED(utterance);
     if (_engine->ignoreNextUtterance)
+        return;
+    if (!_engine->isCurrentUtterance(utterance))
         return;
 
     _engine->setState(QTextToSpeech::Speaking);
@@ -50,11 +53,12 @@
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didFinishSpeechUtterance:(AVSpeechUtterance *)utterance
 {
     Q_UNUSED(synthesizer);
-    Q_UNUSED(utterance);
     if (_engine->ignoreNextUtterance) {
         _engine->ignoreNextUtterance = false;
         return;
     }
+    if (!_engine->isCurrentUtterance(utterance))
+        return;
     _engine->setState(QTextToSpeech::Ready);
 }
 
@@ -68,8 +72,9 @@
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didStartSpeechUtterance:(AVSpeechUtterance *)utterance
 {
     Q_UNUSED(synthesizer);
-    Q_UNUSED(utterance);
     if (_engine->ignoreNextUtterance)
+        return;
+    if (!_engine->isCurrentUtterance(utterance))
         return;
 
     _engine->setState(QTextToSpeech::Speaking);
@@ -117,6 +122,13 @@ QTextToSpeechEngineDarwin::~QTextToSpeechEngineDarwin()
 {
     [m_speechSynthesizer.delegate autorelease];
     [m_speechSynthesizer release];
+    [m_utterance release];
+}
+
+void QTextToSpeechEngineDarwin::setCurrentUtterance(AVSpeechUtterance *utterance)
+{
+    [m_utterance release];
+    m_utterance = [utterance retain];
 }
 
 AVSpeechUtterance *QTextToSpeechEngineDarwin::prepareUtterance(const QString &text)
@@ -171,12 +183,14 @@ void QTextToSpeechEngineDarwin::say(const QString &text)
     stop(QTextToSpeech::BoundaryHint::Default);
 
     AVSpeechUtterance *utterance = prepareUtterance(text);
+    setCurrentUtterance(utterance);
     [m_speechSynthesizer speakUtterance:utterance];
 }
 
 void QTextToSpeechEngineDarwin::synthesize(const QString &text)
 {
     AVSpeechUtterance *utterance = prepareUtterance(text);
+    setCurrentUtterance(utterance);
     m_format = {};
 
     // The QPointer will be captured by the block, and allows us to detect

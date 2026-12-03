@@ -54,6 +54,9 @@ private slots:
 
     void sayMultiple_data();
     void sayMultiple();
+    void enqueueBeforeSpeaking();
+    void enqueueBeforeSpeakingNext();
+    void enqueueAfterInterrupting();
     void sayInvalid();
 
     void pauseAtUtterance_data();
@@ -70,6 +73,7 @@ private slots:
 
     void synthesizeCallback_data();
     void synthesizeCallback();
+    void synthesizeBeforeSynthesizing();
 
 public:
     using Selector = QList<QVoice>(*)(const QTextToSpeech *);
@@ -722,12 +726,8 @@ void tst_QTextToSpeech::sayMultiple()
     QSignalSpy aboutToSynthesizeSpy(&tts, &QTextToSpeech::aboutToSynthesize);
 
     QFETCH(const QStringList, textList);
-    for (qsizetype i = 0; i < textList.count(); ++i) {
-        const QString &text = textList.at(i);
+    for (const QString &text : textList)
         qDebug() << "Equeued utterance" << tts.enqueue(text);
-        if (!i) // wait for the engine to start synthesizing
-            QTRY_COMPARE_NE(tts.state(), QTextToSpeech::Ready);
-    }
 
     QTRY_VERIFY(doneSpeaking);
     QCOMPARE(aboutToSynthesizeSpy.count(), textList.size());
@@ -735,6 +735,128 @@ void tst_QTextToSpeech::sayMultiple()
 
     qDebug() << "Synthesized utterances" << aboutToSynthesizeSpy;
     logger.dismiss();
+}
+
+/*
+    Engines might start speaking asynchronously. Enqueuing more text before
+    the engine reports that it's speaking must not replace the first text.
+*/
+void tst_QTextToSpeech::enqueueBeforeSpeaking()
+{
+    QFETCH_GLOBAL(QString, engine);
+    if (engine != "mock")
+        QSKIP("Only testing with mock engine");
+
+    QTextToSpeech tts(engine, {{u"delayedStart"_s, true}});
+    QCOMPARE(tts.state(), QTextToSpeech::Ready);
+
+    QStringList words;
+    connect(&tts, &QTextToSpeech::sayingWord, this, [&words](const QString &word) {
+        words << word;
+    });
+    QSignalSpy stateSpy(&tts, &QTextToSpeech::stateChanged);
+
+    QCOMPARE(tts.enqueue(u"one"_s), 0);
+    QCOMPARE(tts.enqueue(u"two"_s), 1);
+    QCOMPARE(tts.enqueue(u"three"_s), 2);
+    QCOMPARE(tts.state(), QTextToSpeech::Ready);
+
+    QTRY_COMPARE(stateSpy.size(), 2);
+    QCOMPARE(stateSpy.at(0).at(0).value<QTextToSpeech::State>(), QTextToSpeech::Speaking);
+    QCOMPARE(stateSpy.at(1).at(0).value<QTextToSpeech::State>(), QTextToSpeech::Ready);
+    QCOMPARE(words, QStringList({u"one"_s, u"two"_s, u"three"_s}));
+
+    // say() replaces what has been requested, but not started
+    words.clear();
+    stateSpy.clear();
+    tts.say(u"four"_s);
+    QCOMPARE(tts.enqueue(u"five"_s), 1);
+    tts.say(u"six"_s);
+    QCOMPARE(tts.enqueue(u"seven"_s), 1);
+    QTRY_COMPARE(stateSpy.size(), 2);
+    QCOMPARE(words, QStringList({u"six"_s, u"seven"_s}));
+
+    // stop() cancels what has been requested, but not started
+    words.clear();
+    stateSpy.clear();
+    tts.say(u"eight"_s);
+    QCOMPARE(tts.enqueue(u"nine"_s), 1);
+    tts.stop();
+    QTest::qWait(200);
+    QVERIFY(words.isEmpty());
+    QVERIFY(stateSpy.isEmpty());
+    QCOMPARE(tts.enqueue(u"ten"_s), 0);
+    QTRY_COMPARE(stateSpy.size(), 2);
+    QCOMPARE(words, QStringList({u"ten"_s}));
+}
+
+/*
+    The same is true when the engine has been asked to speak the next text
+    from the queue, but hasn't started yet.
+*/
+void tst_QTextToSpeech::enqueueBeforeSpeakingNext()
+{
+    QFETCH_GLOBAL(QString, engine);
+    if (engine != "mock")
+        QSKIP("Only testing with mock engine");
+
+    QTextToSpeech tts(engine, {{u"delayedStart"_s, true}});
+    QCOMPARE(tts.state(), QTextToSpeech::Ready);
+
+    QStringList words;
+    connect(&tts, &QTextToSpeech::sayingWord, this, [&words](const QString &word) {
+        words << word;
+    });
+    int requests = 0;
+    connect(&tts, &QTextToSpeech::aboutToSynthesize, this, [&tts, &requests] {
+        // enqueue once the engine has been asked to speak "two"
+        if (++requests == 2) {
+            QMetaObject::invokeMethod(&tts, [&tts] { tts.enqueue(u"late"_s); },
+                                      Qt::QueuedConnection);
+        }
+    });
+    QCOMPARE(tts.enqueue(u"one"_s), 0);
+    QCOMPARE(tts.enqueue(u"two"_s), 1);
+    QTRY_COMPARE(words.size(), 3);
+    QCOMPARE(words, QStringList({u"one"_s, u"two"_s, u"late"_s}));
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+}
+
+/*
+    say() interrupts ongoing speech. The end of the interrupted text must not
+    make the engine proceed to the next text in the queue, which would replace
+    the text that say() asked for.
+*/
+void tst_QTextToSpeech::enqueueAfterInterrupting()
+{
+    QFETCH_GLOBAL(QString, engine);
+    if (engine != "mock" && !hasDefaultAudioOutput())
+        QSKIP("No audio device present");
+
+    QTextToSpeech tts(engine);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    selectWorkingVoice(&tts);
+    if (!(tts.engineCapabilities() & QTextToSpeech::Capability::WordByWordProgress))
+        QSKIP("This engine doesn't report which words get spoken");
+
+    QStringList words;
+    connect(&tts, &QTextToSpeech::sayingWord, this, [&words](const QString &word) {
+        words << word;
+    });
+
+    tts.say(u"The quick brown fox jumps over the lazy dog. "_s.repeated(5));
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Speaking);
+    // engines might not be able to stop speech that has barely started
+    QTRY_COMPARE_GE(words.size(), 2);
+
+    tts.say(u"interrupting"_s);
+    QCOMPARE(tts.enqueue(u"enqueued"_s), 1);
+    QTRY_VERIFY(words.contains(u"enqueued"_s));
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    // both texts get spoken, once, and in that order
+    QCOMPARE(words.count(u"interrupting"_s), 1);
+    QCOMPARE(words.count(u"enqueued"_s), 1);
+    QCOMPARE_LT(words.indexOf(u"interrupting"_s), words.indexOf(u"enqueued"_s));
 }
 
 void tst_QTextToSpeech::pauseAtUtterance_data()
@@ -1122,6 +1244,39 @@ void tst_QTextToSpeech::synthesizeCallback()
     QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
     QCOMPARE(processor.m_allBytes, expectedBytes);
     processor.reset();
+}
+
+/*
+    Engines might start synthesizing asynchronously. Synthesizing more text
+    before the engine reports that it's synthesizing must not replace the first
+    text.
+*/
+void tst_QTextToSpeech::synthesizeBeforeSynthesizing()
+{
+    QFETCH_GLOBAL(QString, engine);
+    if (engine != "mock")
+        QSKIP("Only testing with mock engine");
+
+    QTextToSpeech tts(engine, {{u"delayedStart"_s, true}});
+    QCOMPARE(tts.state(), QTextToSpeech::Ready);
+
+    // the mock engine reports words also when synthesizing
+    QStringList words;
+    connect(&tts, &QTextToSpeech::sayingWord, this, [&words](const QString &word) {
+        words << word;
+    });
+    QSignalSpy stateSpy(&tts, &QTextToSpeech::stateChanged);
+
+    const auto ignoreData = [](const QAudioFormat &, const QByteArray &) {};
+    tts.synthesize(u"one"_s, ignoreData);
+    tts.synthesize(u"two"_s, ignoreData);
+    tts.synthesize(u"three"_s, ignoreData);
+    QCOMPARE(tts.state(), QTextToSpeech::Ready);
+
+    QTRY_COMPARE(stateSpy.size(), 2);
+    QCOMPARE(stateSpy.at(0).at(0).value<QTextToSpeech::State>(), QTextToSpeech::Synthesizing);
+    QCOMPARE(stateSpy.at(1).at(0).value<QTextToSpeech::State>(), QTextToSpeech::Ready);
+    QCOMPARE(words, QStringList({u"one"_s, u"two"_s, u"three"_s}));
 }
 
 QTEST_MAIN(tst_QTextToSpeech)
