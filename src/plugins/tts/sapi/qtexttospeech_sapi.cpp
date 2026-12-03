@@ -103,8 +103,15 @@ void QTextToSpeechEngineSapi::say(const QString &text)
     if (text.isEmpty())
         return;
 
-    if (m_state != QTextToSpeech::Ready)
+    if (m_state != QTextToSpeech::Ready) {
         stop(QTextToSpeech::BoundaryHint::Default);
+        // The events of the interrupted text, including the end of its
+        // stream, are pending now, and must not be taken for the new text.
+        SPEVENT event;
+        ULONG got;
+        while (S_OK == m_voice->GetEvents(1, &event, &got))
+            SpClearEvent(&event);
+    }
 
     currentText = text;
     const QString prefix = u"<pitch absmiddle=\"%1\"/>"_s.arg(m_pitch * 10);

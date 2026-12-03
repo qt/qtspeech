@@ -155,6 +155,8 @@ void QTextToSpeechPrivate::loadPluginMetadata(QMultiHash<QString, QCborMap> &lis
 void QTextToSpeechPrivate::updateState(QTextToSpeech::State newState)
 {
     Q_Q(QTextToSpeech);
+    m_speechRequested = false;
+    m_synthesisRequested = false;
     if (m_state == newState)
         return;
 
@@ -188,7 +190,12 @@ void QTextToSpeechPrivate::updateState(QTextToSpeech::State newState)
                     if (m_state == oldState && !m_pendingUtterances.isEmpty()) {
                         m_pendingUtterances.dequeue();
                         ++m_currentUtterance;
+                        const bool speak = m_state != QTextToSpeech::Synthesizing;
                         (m_engine.get()->*nextFunction)(nextText);
+                        // as in enqueue() and synthesize(), the engine might
+                        // start asynchronously
+                        (speak ? m_speechRequested : m_synthesisRequested)
+                                = m_engine->state() == QTextToSpeech::Ready;
                         return;
                     } else if (m_state == QTextToSpeech::Paused) {
                         // In case of pause(), empty strings got inserted.
@@ -778,6 +785,8 @@ void QTextToSpeech::say(const QString &text)
     if (d->m_engine) {
         emit aboutToSynthesize(0);
         d->m_engine->say(text);
+        // engines ignore empty text
+        d->m_speechRequested = !text.isEmpty() && d->m_engine->state() == QTextToSpeech::Ready;
     }
 }
 
@@ -829,8 +838,14 @@ qsizetype QTextToSpeech::enqueue(const QString &utterance)
     case QTextToSpeech::Error:
         return -1;
     case QTextToSpeech::Ready:
+        // The engine might not have started to speak the previous text yet.
+        if (d->m_speechRequested) {
+            d->m_pendingUtterances.enqueue(utterance);
+            break;
+        }
         emit aboutToSynthesize(0);
         d->m_engine->say(utterance);
+        d->m_speechRequested = d->m_engine->state() == QTextToSpeech::Ready;
         break;
     case QTextToSpeech::Speaking:
     case QTextToSpeech::Synthesizing:
@@ -927,10 +942,13 @@ void QTextToSpeech::synthesizeImpl(const QString &text,
     if (!d->m_engine)
         return;
 
-    if (d->m_engine->state() == QTextToSpeech::Synthesizing)
+    // The engine might not have started to synthesize the previous text yet.
+    if (d->m_engine->state() == QTextToSpeech::Synthesizing || d->m_synthesisRequested) {
         d->m_pendingUtterances.enqueue(text);
-    else
+    } else {
         d->m_engine->synthesize(text);
+        d->m_synthesisRequested = d->m_engine->state() == QTextToSpeech::Ready;
+    }
 }
 
 /*!
@@ -959,6 +977,8 @@ void QTextToSpeech::stop(BoundaryHint boundaryHint)
     Q_D(QTextToSpeech);
     d->m_pendingUtterances = {};
     d->m_utteranceCounter = 0;
+    d->m_speechRequested = false;
+    d->m_synthesisRequested = false;
     if (d->m_engine) {
         if (boundaryHint == QTextToSpeech::BoundaryHint::Immediate)
             d->disconnectSynthesizeFunctor();

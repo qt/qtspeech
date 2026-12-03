@@ -111,20 +111,30 @@ QList<QVoice> QTextToSpeechEngineMock::availableVoices() const
 
 void QTextToSpeechEngineMock::say(const QString &text)
 {
+    start(text, QTextToSpeech::Speaking);
+}
+
+void QTextToSpeechEngineMock::start(const QString &text, QTextToSpeech::State state)
+{
     m_text = text;
     m_currentIndex = 0;
-    m_timer.start(wordTime(), Qt::PreciseTimer, this);
-    m_state = QTextToSpeech::Speaking;
-    emit stateChanged(m_state);
+    const auto begin = [this, state]{
+        if (m_text.isEmpty())
+            return;
+        m_timer.start(wordTime(), Qt::PreciseTimer, this);
+        m_state = state;
+        emit stateChanged(m_state);
+    };
+    // simulate engines that start asynchronously
+    if (m_parameters[u"delayedStart"_s].toBool())
+        QTimer::singleShot(0, this, begin);
+    else
+        begin();
 }
 
 void QTextToSpeechEngineMock::synthesize(const QString &text)
 {
-    m_text = text;
-    m_currentIndex = 0;
-    m_timer.start(wordTime(), Qt::PreciseTimer, this);
-    m_state = QTextToSpeech::Synthesizing;
-    emit stateChanged(m_state);
+    start(text, QTextToSpeech::Synthesizing);
 
     m_format.setSampleRate(22050);
     m_format.setChannelConfig(QAudioFormat::ChannelConfigMono);
@@ -134,13 +144,14 @@ void QTextToSpeechEngineMock::synthesize(const QString &text)
 void QTextToSpeechEngineMock::stop(QTextToSpeech::BoundaryHint boundaryHint)
 {
     Q_UNUSED(boundaryHint);
+    // also cancels a delayed start
+    m_text.clear();
+    m_currentIndex = -1;
     if (m_state == QTextToSpeech::Ready || m_state == QTextToSpeech::Error)
         return;
 
     Q_ASSERT(m_state == QTextToSpeech::Paused || m_timer.isActive());
     // finish immediately
-    m_text.clear();
-    m_currentIndex = -1;
     m_timer.stop();
 
     m_state = QTextToSpeech::Ready;
