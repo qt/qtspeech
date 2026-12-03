@@ -930,6 +930,10 @@ void QTextToSpeech::synthesizeImpl(const QString &text,
 {
     Q_D(QTextToSpeech);
     Q_ASSERT(slotObj);
+    if (!d->m_engine) {
+        slotObj->destroyIfLastRef();
+        return;
+    }
     if (d->m_slotObject)
         d->m_slotObject->destroyIfLastRef();
     d->m_slotObject = slotObj;
@@ -948,9 +952,6 @@ void QTextToSpeech::synthesizeImpl(const QString &text,
     };
     d->m_synthesizeConnection = connect(d->m_engine.get(), &QTextToSpeechEngine::synthesized,
                                         context ? context : this, receive);
-
-    if (!d->m_engine)
-        return;
 
     // The engine might not have started to synthesize the previous text yet.
     if (d->m_engine->state() == QTextToSpeech::Synthesizing || d->m_synthesisRequested) {
