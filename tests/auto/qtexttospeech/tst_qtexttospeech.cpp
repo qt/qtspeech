@@ -74,6 +74,7 @@ private slots:
 
     void synthesizeCallback_data();
     void synthesizeCallback();
+    void synthesizeReplacesCallback();
     void synthesizeBeforeSynthesizing();
 
 public:
@@ -1204,6 +1205,52 @@ void tst_QTextToSpeech::synthesize()
         else
             QCOMPARE_LT(pcmData.size(), double(bytesExpected) * 1.1);
     }
+}
+
+/*
+    A second call to synthesize() replaces the callback of the first call,
+    without leaving the old connection behind.
+*/
+void tst_QTextToSpeech::synthesizeReplacesCallback()
+{
+    QFETCH_GLOBAL(QString, engine);
+    if (engine != "mock")
+        QSKIP("Only testing with mock engine");
+
+    QTextToSpeech tts(engine);
+    QVERIFY(tts.engineCapabilities() & QTextToSpeech::Capability::Synthesize);
+
+    const QString text = u"this will produce more than one chunk."_s;
+
+    int expectedChunks = 0;
+    tts.synthesize(text, [&expectedChunks](const QAudioFormat &, const QByteArray &) {
+        ++expectedChunks;
+    });
+    QCOMPARE(tts.state(), QTextToSpeech::Synthesizing);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    QCOMPARE_GT(expectedChunks, 1);
+
+    int firstChunks = 0;
+    int secondChunks = 0;
+    tts.synthesize(text, [&firstChunks](const QAudioFormat &, const QByteArray &) {
+        ++firstChunks;
+    });
+    // the engine is busy, so the text gets queued up
+    tts.synthesize(text, [&secondChunks](const QAudioFormat &, const QByteArray &) {
+        ++secondChunks;
+    });
+    QCOMPARE(tts.state(), QTextToSpeech::Synthesizing);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    // which callback gets the data for the first text is an implementation
+    // detail, but nothing gets delivered twice
+    QCOMPARE(firstChunks + secondChunks, expectedChunks * 2);
+
+    int thirdChunks = 0;
+    tts.synthesize(text, [&thirdChunks](const QAudioFormat &, const QByteArray &) {
+        ++thirdChunks;
+    });
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+    QCOMPARE(thirdChunks, expectedChunks);
 }
 
 /*!
