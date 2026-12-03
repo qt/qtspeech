@@ -911,6 +911,11 @@ qsizetype QTextToSpeech::enqueue(const QString &utterance)
 
     If \a context is destroyed, then the \a functor will no longer get called.
 
+    Calling this function again while a previous text is still being
+    synthesized adds the new \a text to the queue, and replaces the \a functor
+    of the previous call. The remaining data of the previous text is then
+    delivered to the new \a functor as well.
+
     \note This API requires that the engine has the
     \l {QTextToSpeech::Capability::}{Synthesize} capability.
 
@@ -934,8 +939,7 @@ void QTextToSpeech::synthesizeImpl(const QString &text,
         slotObj->destroyIfLastRef();
         return;
     }
-    if (d->m_slotObject)
-        d->m_slotObject->destroyIfLastRef();
+    d->disconnectSynthesizeFunctor();
     d->m_slotObject = slotObj;
     const auto receive = [d, context, overload](const QAudioFormat &format, const QByteArray &bytes){
         Q_ASSERT(d->m_slotObject);
