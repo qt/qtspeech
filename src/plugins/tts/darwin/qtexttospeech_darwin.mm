@@ -110,8 +110,10 @@ QTextToSpeechEngineDarwin::QTextToSpeechEngineDarwin(const QVariantMap &/*parame
 {
     m_speechSynthesizer.delegate = [[QDarwinSpeechSynthesizerDelegate alloc] initWithTextToSpeechEngineDarwin:this];
     if (setLocale(QLocale()) || setLocale(QLocale().language())) {
+        // the first setLocale call might have failed and set an error
         m_state = QTextToSpeech::Ready;
         m_errorReason = QTextToSpeech::ErrorReason::NoError;
+        m_errorString.clear();
     } else {
         setError(QTextToSpeech::ErrorReason::Configuration,
                  QCoreApplication::translate("QTextToSpeech", "Failed to initialize default locale and voice."));
@@ -431,8 +433,10 @@ void QTextToSpeechEngineDarwin::setError(QTextToSpeech::ErrorReason reason, cons
 {
     m_errorReason = reason;
     m_errorString = string;
-    if (reason != QTextToSpeech::ErrorReason::NoError)
+    if (reason == QTextToSpeech::ErrorReason::NoError) {
+        m_errorString.clear();
         return;
+    }
     if (m_state != QTextToSpeech::Error) {
         m_state = QTextToSpeech::Error;
         emit stateChanged(m_state);

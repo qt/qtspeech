@@ -95,8 +95,10 @@ void QTextToSpeechEngineWinRTPrivate::setError(QTextToSpeech::ErrorReason reason
     Q_Q(QTextToSpeechEngineWinRT);
     errorReason = reason;
     errorString = string;
-    if (reason != QTextToSpeech::ErrorReason::NoError)
+    if (reason == QTextToSpeech::ErrorReason::NoError) {
+        errorString.clear();
         return;
+    }
     if (state != QTextToSpeech::Error) {
         state = QTextToSpeech::Error;
         emit q->stateChanged(state);
@@ -134,6 +136,7 @@ QTextToSpeechEngineWinRT::QTextToSpeechEngineWinRT(const QVariantMap &params, QO
     } else {
         d->state = QTextToSpeech::Ready;
         d->errorReason = QTextToSpeech::ErrorReason::NoError;
+        d->errorString.clear();
     }
 
     // the rest is optional, we might not support these features
@@ -333,10 +336,6 @@ bool QTextToSpeechEngineWinRT::setVoice(const QVoice &voice)
         return false;
 
     const QString data = QTextToSpeechEngine::voiceData(voice).toString();
-    if (data.isEmpty())
-        d->setError(QTextToSpeech::ErrorReason::Configuration,
-                    QCoreApplication::translate("QTextToSpeech", "Invalid voice."));
-
     ComPtr<IVoiceInformation> foundVoice;
     d->forEachVoice([&data, &foundVoice](const ComPtr<IVoiceInformation> &voiceInfo) {
         HString voiceId;
