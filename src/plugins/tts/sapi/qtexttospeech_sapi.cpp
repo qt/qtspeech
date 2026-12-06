@@ -533,8 +533,10 @@ void QTextToSpeechEngineSapi::setError(QTextToSpeech::ErrorReason reason, const 
 {
     m_errorReason = reason;
     m_errorString = string;
-    if (reason != QTextToSpeech::ErrorReason::NoError)
+    if (reason == QTextToSpeech::ErrorReason::NoError) {
+        m_errorString.clear();
         return;
+    }
     if (m_state != QTextToSpeech::Error) {
         m_state = QTextToSpeech::Error;
         emit stateChanged(m_state);

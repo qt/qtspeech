@@ -43,6 +43,7 @@ private slots:
 
     void locale();
     void voice();
+    void unsupportedLocale();
     void findVoicesWithUnsupportedLocale();
 
     void rate();
@@ -491,6 +492,47 @@ void tst_QTextToSpeech::voice()
         QCOMPARE(voiceSpy.size(), ++expectedVoiceChanged);
         QCOMPARE(localeSpy.size(), expectedLocaleChanged);
     }
+}
+
+/*
+    Setting a locale the engine has no voice for must fail with a
+    Configuration error, reported through state, errorReason, errorString,
+    and the stateChanged and errorOccurred signals.
+*/
+void tst_QTextToSpeech::unsupportedLocale()
+{
+    QFETCH_GLOBAL(QString, engine);
+    if (engine == "mock" || engine == "flite")
+        QSKIP("This engine doesn't report an error for unsupported locales");
+
+    QTextToSpeech tts(engine);
+    QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
+
+    const QLocale unsupportedLocale = findUnsupportedLocale(tts);
+    if (unsupportedLocale == QLocale::c())
+        QSKIP("Engine supports all languages");
+
+    const QLocale oldLocale = tts.locale();
+    QSignalSpy errorSpy(&tts, &QTextToSpeech::errorOccurred);
+    QSignalSpy stateSpy(&tts, &QTextToSpeech::stateChanged);
+    QSignalSpy localeSpy(&tts, &QTextToSpeech::localeChanged);
+
+    tts.setLocale(unsupportedLocale);
+
+    QTRY_COMPARE(errorSpy.size(), 1);
+    const auto errorReason = errorSpy.at(0).at(0).value<QTextToSpeech::ErrorReason>();
+    const QString errorString = errorSpy.at(0).at(1).toString();
+    QCOMPARE(errorReason, QTextToSpeech::ErrorReason::Configuration);
+    QVERIFY(!errorString.isEmpty());
+    QCOMPARE(tts.errorReason(), errorReason);
+    QCOMPARE(tts.errorString(), errorString);
+
+    QCOMPARE(tts.state(), QTextToSpeech::Error);
+    QCOMPARE(stateSpy.size(), 1);
+    QCOMPARE(stateSpy.at(0).at(0).value<QTextToSpeech::State>(), QTextToSpeech::Error);
+
+    QCOMPARE(localeSpy.size(), 0);
+    QCOMPARE(tts.locale(), oldLocale);
 }
 
 /*
