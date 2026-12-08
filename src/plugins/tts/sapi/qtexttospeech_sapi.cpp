@@ -453,8 +453,7 @@ bool QTextToSpeechEngineSapi::setLocale(const QLocale &locale)
         return false;
     }
 
-    setVoice(voicesForLocale[0]);
-    return true;
+    return setVoice(voicesForLocale[0]);
 }
 
 QLocale QTextToSpeechEngineSapi::locale() const
