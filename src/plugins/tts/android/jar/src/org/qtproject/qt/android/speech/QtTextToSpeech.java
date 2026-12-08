@@ -265,8 +265,6 @@ class QtTextToSpeech
         int success = mTts.setPitch(pitch);
         if (success == TextToSpeech.SUCCESS)
             mPitch = pitch;
-        else
-            reportError(2); // QTextToSpeech::ErrorReason::Configuration
 
         return success;
     }
@@ -284,8 +282,6 @@ class QtTextToSpeech
         int success = mTts.setSpeechRate(rate);
         if (success == TextToSpeech.SUCCESS)
             mRate = rate;
-        else
-            reportError(2); // QTextToSpeech::ErrorReason::Configuration
 
         return success;
     }
