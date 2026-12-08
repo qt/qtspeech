@@ -135,6 +135,12 @@ void QTextToSpeechEngineSpeechd::setError(QTextToSpeech::ErrorReason reason, con
     }
 
     if (m_state != QTextToSpeech::Error) {
+        // The speech dispatcher stays paused until we resume it, and doesn't
+        // speak new text until then. Once the state is Error, neither stop()
+        // nor resume() know that they have to undo the pause, so end the
+        // paused speech now.
+        if (m_state == QTextToSpeech::Paused)
+            stop(QTextToSpeech::BoundaryHint::Default);
         m_state = QTextToSpeech::Error;
         emit stateChanged(m_state);
     }
