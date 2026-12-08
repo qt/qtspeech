@@ -457,19 +457,23 @@ QLocale QTextToSpeechEngineOhos::locale() const
 
 bool QTextToSpeechEngineOhos::setLocale(const QLocale &locale)
 {
-    if (!m_locales.contains(locale))
-        return false;
-
-    if (m_currentVoice.locale() == locale)
-        return true;
-
-    for (const auto &voice : m_voices) {
-        if (voice.locale() == locale) {
-            m_currentVoice = voice;
+    if (m_locales.contains(locale)) {
+        if (m_currentVoice.locale() == locale)
             return true;
+
+        for (const auto &voice : m_voices) {
+            if (voice.locale() == locale) {
+                m_currentVoice = voice;
+                return true;
+            }
         }
     }
 
+    setError({
+        QTextToSpeech::ErrorReason::Configuration,
+        QCoreApplication::translate("QTextToSpeech", "No voice available for locale %1.")
+            .arg(locale.bcp47Name())
+    });
     return false;
 }
 
@@ -492,7 +496,10 @@ QVoice QTextToSpeechEngineOhos::voice() const
 bool QTextToSpeechEngineOhos::setVoice(const QVoice &voice)
 {
     if (!m_voices.contains(voice)) {
-        qCWarning(lcSpeechTtsOhos) << "voice" << voice.name() << "is not available in this engine";
+        setError({
+            QTextToSpeech::ErrorReason::Configuration,
+            QCoreApplication::translate("QTextToSpeech", "Voice is not available with this engine.")
+        });
         return false;
     }
 
