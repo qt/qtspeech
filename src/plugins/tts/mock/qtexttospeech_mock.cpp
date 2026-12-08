@@ -246,8 +246,11 @@ QLocale QTextToSpeechEngineMock::locale() const
 
 bool QTextToSpeechEngineMock::setLocale(const QLocale &locale)
 {
-    if (!availableLocales().contains(locale))
+    if (!availableLocales().contains(locale)) {
+        setError(QTextToSpeech::ErrorReason::Configuration,
+                 u"No voice available for locale %1."_s.arg(locale.bcp47Name()));
         return false;
+    }
     m_locale = locale;
     const auto voices = availableVoices();
     if (!voices.contains(m_voice))
@@ -279,18 +282,38 @@ bool QTextToSpeechEngineMock::setVoice(const QVoice &voice)
     const QString voiceId = voiceData(voice).toString();
     const QLocale voiceLocale = QLocale(voiceId.left(voiceId.lastIndexOf("-")));
     if (!availableLocales().contains(voiceLocale)) {
-        qWarning("Engine does not support voice's locale %s",
-                 qPrintable(voiceLocale.bcp47Name()));
+        setError(QTextToSpeech::ErrorReason::Configuration,
+                 u"Engine does not support voice's locale %1."_s.arg(voiceLocale.bcp47Name()));
         return false;
     }
-    m_locale = voiceLocale;
+    // availableVoices() depends on m_locale
+    const QLocale oldLocale = std::exchange(m_locale, voiceLocale);
     if (!availableVoices().contains(voice)) {
-        qWarning("Engine does not support voice %s in the locale %s",
-                 qPrintable(voice.name()), qPrintable(voiceLocale.bcp47Name()));
+        m_locale = oldLocale;
+        setError(QTextToSpeech::ErrorReason::Configuration,
+                 u"Engine does not support voice %1 in the locale %2."_s
+                    .arg(voice.name(), voiceLocale.bcp47Name()));
         return false;
     }
     m_voice = voice;
     return true;
+}
+
+void QTextToSpeechEngineMock::setError(QTextToSpeech::ErrorReason reason,
+                                       const QString &errorString)
+{
+    m_timer.stop();
+    m_text.clear();
+    m_currentIndex = -1;
+    m_pauseRequested = false;
+
+    m_errorReason = reason;
+    m_errorString = errorString;
+    if (m_state != QTextToSpeech::Error) {
+        m_state = QTextToSpeech::Error;
+        emit stateChanged(m_state);
+    }
+    emit errorOccurred(m_errorReason, m_errorString);
 }
 
 QTextToSpeech::State QTextToSpeechEngineMock::state() const

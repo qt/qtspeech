@@ -502,9 +502,6 @@ void tst_QTextToSpeech::voice()
 void tst_QTextToSpeech::unsupportedLocale()
 {
     QFETCH_GLOBAL(QString, engine);
-    if (engine == "mock" || engine == "flite")
-        QSKIP("This engine doesn't report an error for unsupported locales");
-
     QTextToSpeech tts(engine);
     QTRY_COMPARE(tts.state(), QTextToSpeech::Ready);
 

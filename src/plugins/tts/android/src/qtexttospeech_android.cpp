@@ -415,18 +415,17 @@ QList<QLocale> QTextToSpeechEngineAndroid::availableLocales() const
 
 bool QTextToSpeechEngineAndroid::setLocale(const QLocale &locale)
 {
-    QStringList parts = locale.name().split('_');
+    const QStringList parts = locale.name().split('_');
+    bool success = parts.length() == 2;
+    if (success) {
+        const QString languageCode = parts.at(0);
+        const QString countryCode = parts.at(1);
 
-    if (parts.length() != 2)
-        return false;
+        const QtJniTypes::Locale jLocale(languageCode, countryCode);
+        success = m_speech.callMethod<jboolean>("setLocale", jLocale);
+    }
 
-    QString languageCode = parts.at(0);
-    QString countryCode = parts.at(1);
-
-    QJniObject jLocale("java/util/Locale", QJniObject::fromString(languageCode).object<jstring>(),
-                                           QJniObject::fromString(countryCode).object<jstring>());
-
-    if (!m_speech.callMethod<jboolean>("setLocale", jLocale.object<QtJniTypes::Locale>())) {
+    if (!success) {
         setError(QTextToSpeech::ErrorReason::Configuration,
                  QCoreApplication::translate("QTextToSpeech", "No voice available for locale %1")
                     .arg(locale.bcp47Name()));

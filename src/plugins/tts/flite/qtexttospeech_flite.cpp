@@ -153,8 +153,12 @@ QLocale QTextToSpeechEngineFlite::locale() const
 bool QTextToSpeechEngineFlite::setLocale(const QLocale &locale)
 {
     const auto &voices = m_voices.values(locale);
-    if (voices.isEmpty())
+    if (voices.isEmpty()) {
+        setError(QTextToSpeech::ErrorReason::Configuration,
+                 QCoreApplication::translate("QTextToSpeech", "No voice available for locale %1.")
+                    .arg(locale.bcp47Name()));
         return false;
+    }
     // The list returned by QMultiHash::values is reversed
     setVoice(voices.last());
     return true;
@@ -183,7 +187,9 @@ bool QTextToSpeechEngineFlite::setVoice(const QVoice &voice)
 {
     QLocale locale = m_voices.key(voice); // returns default locale if not found, so
     if (!m_voices.contains(locale, voice)) {
-        qWarning() << "Voice" << voice << "is not supported by this engine";
+        setError(QTextToSpeech::ErrorReason::Configuration,
+                 QCoreApplication::translate("QTextToSpeech",
+                                             "Voice is not available with this engine."));
         return false;
     }
 
