@@ -85,13 +85,13 @@ EngineError mapTtsError(std::uint32_t errorCode)
 
     switch (errorCode) {
     case ohosTextOutOfRangeOrEmptyValue:
+    case ohosParameterErrorValue:
         return {
             QTextToSpeech::ErrorReason::Input,
             QCoreApplication::translate("QTextToSpeech", "Speech synthesizing failure.")
         };
     case ohosLanguageNotSupportedValue:
     case ohosPersonNotSupportedValue:
-    case ohosParameterErrorValue:
         return {
             QTextToSpeech::ErrorReason::Configuration,
             QCoreApplication::translate("QTextToSpeech", "Could not apply text-to-speech parameters.")

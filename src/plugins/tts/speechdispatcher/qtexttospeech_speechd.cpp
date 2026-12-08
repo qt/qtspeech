@@ -156,7 +156,7 @@ void QTextToSpeechEngineSpeechd::say(const QString &text)
 
 void QTextToSpeechEngineSpeechd::synthesize(const QString &)
 {
-    setError(QTextToSpeech::ErrorReason::Configuration, tr("Synthesize not supported"));
+    setError(QTextToSpeech::ErrorReason::Input, tr("Synthesize not supported"));
 }
 
 void QTextToSpeechEngineSpeechd::stop(QTextToSpeech::BoundaryHint boundaryHint)
